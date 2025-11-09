@@ -313,6 +313,38 @@
       </button>
     </div>
 
+    <div class="card" id="deleteSection">
+      <h2 style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #333;">
+        🗑️ ブックマーク削除
+      </h2>
+
+      <div class="instructions" style="margin-bottom: 15px;">
+        <strong>使い方:</strong><br>
+        1. 削除したいブックマークのみを含むJSONファイルを準備<br>
+        2. 「JSONファイルを選択」ボタンからファイルを選択<br>
+        3. 「削除実行」ボタンで削除を開始
+      </div>
+
+      <input type="file" id="deleteFileInput" accept=".json" style="display: none;">
+
+      <button class="button button-secondary" id="selectFileBtn">
+        📁 JSONファイルを選択
+      </button>
+
+      <div id="fileInfo" style="display: none; padding: 10px; background: #f5f5f5; border-radius: 8px; margin-bottom: 10px; font-size: 12px;">
+        <div><strong>ファイル名:</strong> <span id="fileName"></span></div>
+        <div><strong>削除対象:</strong> <span id="deleteCount"></span>件</div>
+      </div>
+
+      <button class="button button-danger" id="deleteBtn" style="display: none;">
+        ⚠️ 削除実行
+      </button>
+
+      <div class="progress-bar" id="deleteProgressBar">
+        <div class="progress-fill" id="deleteProgressFill"></div>
+      </div>
+    </div>
+
     <div class="footer">
       Made with ❤️ for X users
     </div>

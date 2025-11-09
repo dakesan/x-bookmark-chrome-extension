@@ -35,9 +35,10 @@
     window.postMessage({
       source: 'x-bookmark-exporter-content',
       type: request.type,
-      data: request.data
+      data: request.data,
+      bookmarks: request.bookmarks // 削除用のブックマークデータも転送
     }, '*');
-    
+
     sendResponse({ success: true });
   });
 

@@ -441,8 +441,165 @@
       this.hasMoreData = true;
       this.requestCount = 0;
       this.log('すべてのブックマークをクリアしました');
-      
+
       this.sendMessage('cleared', { success: true });
+    }
+
+    // ブックマークを削除
+    async deleteBookmarks(bookmarks) {
+      this.log('削除開始:', bookmarks.length, '件');
+
+      const results = {
+        total: bookmarks.length,
+        successCount: 0,
+        failedCount: 0,
+        errors: []
+      };
+
+      for (let i = 0; i < bookmarks.length; i++) {
+        const bookmark = bookmarks[i];
+        const tweetId = bookmark.id || this.extractTweetIdFromUrl(bookmark.url);
+
+        if (!tweetId) {
+          this.warn('ツイートIDを取得できませんでした:', bookmark);
+          results.failedCount++;
+          results.errors.push({ bookmark, error: 'Invalid tweet ID' });
+          continue;
+        }
+
+        try {
+          this.log(`削除中 (${i + 1}/${bookmarks.length}):`, tweetId);
+
+          // 削除APIを呼び出し
+          const success = await this.deleteBookmark(tweetId);
+
+          if (success) {
+            results.successCount++;
+            this.log('削除成功:', tweetId);
+          } else {
+            results.failedCount++;
+            results.errors.push({ bookmark, error: 'Delete API failed' });
+            this.warn('削除失敗:', tweetId);
+          }
+
+          // 進捗を通知
+          this.sendMessage('delete-progress', {
+            current: i + 1,
+            total: bookmarks.length,
+            successCount: results.successCount,
+            failedCount: results.failedCount
+          });
+
+          // レート制限対策: 各削除の間に待機
+          if (i < bookmarks.length - 1) {
+            await this.sleep(1000); // 1秒待機
+          }
+
+        } catch (err) {
+          this.error('削除エラー:', tweetId, err);
+          results.failedCount++;
+          results.errors.push({ bookmark, error: err.message });
+        }
+      }
+
+      this.log('削除完了:', results);
+      this.sendMessage('delete-completed', results);
+
+      return results;
+    }
+
+    // URLからツイートIDを抽出
+    extractTweetIdFromUrl(url) {
+      if (!url) return null;
+
+      const match = url.match(/status\/(\d+)/);
+      return match ? match[1] : null;
+    }
+
+    // ブックマークを削除（GraphQL API）
+    async deleteBookmark(tweetId) {
+      return new Promise((resolve, reject) => {
+        try {
+          // GraphQL DeleteBookmark mutationを構築
+          const queryId = this.getDeleteBookmarkQueryId();
+          if (!queryId) {
+            this.error('DeleteBookmark QueryIDが見つかりません');
+            reject(new Error('QueryID not found'));
+            return;
+          }
+
+          const url = `https://x.com/i/api/graphql/${queryId}/DeleteBookmark`;
+          const payload = {
+            variables: {
+              tweet_id: tweetId
+            },
+            queryId: queryId
+          };
+
+          // XMLHttpRequestで削除リクエストを送信
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', url, true);
+
+          // 必要なヘッダーを設定
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          xhr.setRequestHeader('x-twitter-active-user', 'yes');
+          xhr.setRequestHeader('x-twitter-auth-type', 'OAuth2Session');
+
+          // CSRFトークンを取得して設定
+          const csrfToken = this.getCsrfToken();
+          if (csrfToken) {
+            xhr.setRequestHeader('x-csrf-token', csrfToken);
+          }
+
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(true);
+            } else {
+              this.warn('削除APIエラー:', xhr.status, xhr.responseText);
+              resolve(false);
+            }
+          };
+
+          xhr.onerror = () => {
+            this.error('削除リクエストエラー');
+            reject(new Error('Network error'));
+          };
+
+          xhr.send(JSON.stringify(payload));
+
+        } catch (err) {
+          this.error('deleteBookmark エラー:', err);
+          reject(err);
+        }
+      });
+    }
+
+    // DeleteBookmark QueryIDを取得
+    getDeleteBookmarkQueryId() {
+      // TwitterのmainバンドルからQueryIDを取得する試み
+      // 実際のQueryIDはTwitterのJSバンドルに含まれており、動的に変わる可能性があります
+      // ここでは一般的な方法として、最近のQueryIDをハードコードします
+
+      // 注: このQueryIDは変更される可能性があります
+      // より堅牢な実装では、Twitterのバンドルから動的に取得する必要があります
+      return 'bJ9TmdiaMVRhtVg0N9Pwuw'; // 2024年時点のDeleteBookmark QueryID
+    }
+
+    // CSRFトークンを取得
+    getCsrfToken() {
+      const cookies = document.cookie.split(';');
+      for (const cookie of cookies) {
+        const [name, value] = cookie.trim().split('=');
+        if (name === 'ct0') {
+          return decodeURIComponent(value);
+        }
+      }
+      return null;
+    }
+
+    // スリープ関数
+    sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
     }
   }
 
@@ -485,6 +642,10 @@
       
       case 'clear':
         exporter.clearBookmarks();
+        break;
+
+      case 'delete-bookmarks':
+        exporter.deleteBookmarks(event.data.bookmarks);
         break;
     }
   });

@@ -25,6 +25,14 @@ const exportSection = document.getElementById('exportSection');
 const downloadJsonBtn = document.getElementById('downloadJsonBtn');
 const downloadCsvBtn = document.getElementById('downloadCsvBtn');
 const clearBtn = document.getElementById('clearBtn');
+const deleteFileInput = document.getElementById('deleteFileInput');
+const selectFileBtn = document.getElementById('selectFileBtn');
+const fileInfo = document.getElementById('fileInfo');
+const fileName = document.getElementById('fileName');
+const deleteCount = document.getElementById('deleteCount');
+const deleteBtn = document.getElementById('deleteBtn');
+const deleteProgressBar = document.getElementById('deleteProgressBar');
+const deleteProgressFill = document.getElementById('deleteProgressFill');
 
 // 初期化
 async function init() {
@@ -61,6 +69,9 @@ function setupEventListeners() {
   downloadJsonBtn.addEventListener('click', handleDownloadJson);
   downloadCsvBtn.addEventListener('click', handleDownloadCsv);
   clearBtn.addEventListener('click', handleClear);
+  selectFileBtn.addEventListener('click', () => deleteFileInput.click());
+  deleteFileInput.addEventListener('change', handleFileSelect);
+  deleteBtn.addEventListener('click', handleDelete);
 
   // Backgroundからのメッセージを受信
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -93,6 +104,14 @@ function setupEventListeners() {
         bookmarksData = { totalCount: 0, lastUpdated: null, bookmarks: [] };
         updateUI();
         showMessage('info', 'データをクリアしました');
+        break;
+
+      case 'delete-progress':
+        updateDeleteProgress(request.data);
+        break;
+
+      case 'delete-completed':
+        handleDeleteCompleted(request.data);
         break;
     }
   });
@@ -291,11 +310,116 @@ function updateUI() {
 function showMessage(type, text) {
   message.className = `message ${type} show`;
   message.textContent = text;
-  
+
   // 5秒後に非表示
   setTimeout(() => {
     message.classList.remove('show');
   }, 5000);
+}
+
+// ファイル選択
+let deleteBookmarks = [];
+
+async function handleFileSelect(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  try {
+    const text = await file.text();
+    const json = JSON.parse(text);
+
+    // JSONの形式をチェック
+    if (json.bookmarks && Array.isArray(json.bookmarks)) {
+      deleteBookmarks = json.bookmarks;
+    } else if (Array.isArray(json)) {
+      deleteBookmarks = json;
+    } else {
+      showMessage('error', 'JSONファイルの形式が正しくありません');
+      return;
+    }
+
+    if (deleteBookmarks.length === 0) {
+      showMessage('error', '削除対象のブックマークが見つかりません');
+      return;
+    }
+
+    // ファイル情報を表示
+    fileName.textContent = file.name;
+    deleteCount.textContent = deleteBookmarks.length;
+    fileInfo.style.display = 'block';
+    deleteBtn.style.display = 'block';
+
+    showMessage('success', `${deleteBookmarks.length}件の削除対象を読み込みました`);
+
+  } catch (err) {
+    console.error('[Popup] ファイル読み込みエラー:', err);
+    showMessage('error', 'ファイルの読み込みに失敗しました: ' + err.message);
+  }
+}
+
+// 削除実行
+async function handleDelete() {
+  if (deleteBookmarks.length === 0) {
+    showMessage('error', '削除対象のブックマークがありません');
+    return;
+  }
+
+  const confirmMessage = `${deleteBookmarks.length}件のブックマークを削除します。\nこの操作は取り消せません。よろしいですか？`;
+  if (!confirm(confirmMessage)) {
+    return;
+  }
+
+  console.log('[Popup] 削除開始:', deleteBookmarks.length, '件');
+
+  // ブックマークページかチェック
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab.url.includes('x.com/i/bookmarks') && !tab.url.includes('twitter.com/i/bookmarks')) {
+    showMessage('error', 'X（Twitter）のブックマークページを開いてください');
+    return;
+  }
+
+  // UIを更新
+  deleteBtn.disabled = true;
+  selectFileBtn.disabled = true;
+  deleteProgressBar.classList.add('show');
+
+  // Content Scriptに削除リクエストを送信
+  chrome.tabs.sendMessage(tab.id, {
+    type: 'delete-bookmarks',
+    bookmarks: deleteBookmarks
+  }, (response) => {
+    if (chrome.runtime.lastError) {
+      console.error('[Popup] エラー:', chrome.runtime.lastError);
+      showMessage('error', 'エラーが発生しました。ページを再読み込みしてください。');
+      deleteBtn.disabled = false;
+      selectFileBtn.disabled = false;
+      deleteProgressBar.classList.remove('show');
+    }
+  });
+}
+
+// 削除進捗更新
+function updateDeleteProgress(data) {
+  const progress = (data.current / data.total) * 100;
+  deleteProgressFill.style.width = `${progress}%`;
+
+  showMessage('info', `削除中... ${data.current}/${data.total}件 (${data.successCount}件成功, ${data.failedCount}件失敗)`);
+}
+
+// 削除完了
+function handleDeleteCompleted(data) {
+  deleteBtn.disabled = false;
+  selectFileBtn.disabled = false;
+  deleteProgressBar.classList.remove('show');
+  deleteProgressFill.style.width = '0%';
+
+  // ファイル情報をリセット
+  fileInfo.style.display = 'none';
+  deleteBtn.style.display = 'none';
+  deleteFileInput.value = '';
+  deleteBookmarks = [];
+
+  showMessage('success', `削除完了: ${data.successCount}件成功, ${data.failedCount}件失敗`);
 }
 
 // 初期化実行
